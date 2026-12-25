@@ -1,13 +1,13 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useNavigate, useLocation, Link } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useAuth } from '../context/AuthContext'
 import toast from 'react-hot-toast'
 
-const ADMIN_EMAIL = import.meta.env.VITE_ADMIN_EMAIL || 'admin@hairnbits.com'
+
 
 export default function AuthPage() {
-  const { loginWithEmail, signUpWithEmail, loginWithGoogle, user } = useAuth()
+  const { loginWithEmail, signUpWithEmail, loginWithGoogle, user, loading, isAdmin } = useAuth()
   const navigate  = useNavigate()
   const location  = useLocation()
   const from      = location.state?.from || '/'   // where to send regular users after login
@@ -25,20 +25,19 @@ export default function AuthPage() {
   const [suPass,    setSuPass]    = useState('')
   const [suConfirm, setSuConfirm] = useState('')
 
-  function redirectAfterAuth(email) {
-    if (email === ADMIN_EMAIL) {
-      navigate('/admin', { replace: true })
-    } else {
-      navigate(from, { replace: true })
+  const [signedIn, setSignedIn] = useState(null)
+  useEffect(() => {
+    if (signedIn && user?.uid === signedIn && !loading) {
+      navigate(isAdmin ? '/admin' : from, {replace:true})
     }
-  }
+  }, [signedIn, user, loading, isAdmin, navigate, from])
 
   // ── Google ───────────────────────────────────────
   async function handleGoogle() {
     setBusy(true)
     try {
       const cred = await loginWithGoogle()
-      redirectAfterAuth(cred.user.email)
+      setSignedIn(cred.user.uid)
     } catch (err) {
       toast.error('Google sign-in failed. Please try again.')
     } finally {
@@ -53,7 +52,7 @@ export default function AuthPage() {
     try {
       const cred = await loginWithEmail(siEmail, siPass)
       toast.success('Welcome back!')
-      redirectAfterAuth(cred.user.email)
+      setSignedIn(cred.user.uid)
     } catch (err) {
       const msg = err.code === 'auth/invalid-credential' || err.code === 'auth/wrong-password'
         ? 'Incorrect email or password.'
@@ -81,7 +80,7 @@ export default function AuthPage() {
     try {
       const cred = await signUpWithEmail(suName, suEmail, suPass)
       toast.success(`Welcome, ${suName || 'friend'}! 🎉`)
-      redirectAfterAuth(cred.user.email)
+      setSignedIn(cred.user.uid)
     } catch (err) {
       const msg = err.code === 'auth/email-already-in-use'
         ? 'An account with that email already exists.'
@@ -100,7 +99,7 @@ export default function AuthPage() {
       <div
         className="absolute inset-0 pointer-events-none"
         style={{
-          background: 'radial-gradient(ellipse 60% 50% at 50% 0%, rgba(73,1,1,0.35) 0%, transparent 70%)',
+          background: 'radial-gradient(ellipse 60% 50% at 50% 0%, var(--glow) 0%, transparent 70%)',
         }}
       />
 
@@ -112,8 +111,8 @@ export default function AuthPage() {
       >
         {/* Logo / brand */}
         <Link to="/" className="block text-center mb-8">
-          <span className="font-display text-2xl font-bold" style={{ color: 'var(--color-white)' }}>
-            Hair <span style={{ color: 'var(--color-gold-light)' }}>'N'</span> Bits
+          <span className="font-display text-2xl font-bold" style={{ color: 'var(--ink)' }}>
+            Hair <span style={{ color: 'var(--accent)' }}>'N'</span> Bits
           </span>
         </Link>
 
@@ -121,7 +120,7 @@ export default function AuthPage() {
         <div className="surface-card p-8">
           {/* Tab switcher */}
           <div
-            className="flex mb-8 rounded-sm overflow-hidden"
+            className="flex mb-8 rounded-full overflow-hidden"
             style={{ border: '1px solid rgba(89,87,87,0.4)' }}
           >
             {[['signin', 'Sign In'], ['signup', 'Create Account']].map(([key, label]) => (
@@ -232,7 +231,7 @@ export default function AuthPage() {
         {/* Footer note */}
         <p className="text-center font-sans text-xs mt-5" style={{ color: 'var(--color-grey)' }}>
           By continuing you agree to our{' '}
-          <span style={{ color: 'var(--color-gold-deep)' }}>Terms &amp; Privacy Policy</span>.
+          <span style={{ color: 'var(--bronze)' }}>Terms &amp; Privacy Policy</span>.
         </p>
       </motion.div>
     </main>

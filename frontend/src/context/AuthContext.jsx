@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState } from 'react'
 import {
-  onAuthStateChanged,
+  onIdTokenChanged,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   updateProfile,
@@ -8,24 +8,41 @@ import {
   GoogleAuthProvider,
   signOut,
 } from 'firebase/auth'
-import { auth } from '../firebase/config'
+import { doc, onSnapshot } from 'firebase/firestore'
+import { auth, db } from '../firebase/config'
 
 const AuthContext = createContext(null)
-const ADMIN_EMAIL = import.meta.env.VITE_ADMIN_EMAIL || 'admin@hairnbits.com'
+
+function watchAccess(account, setAccess) {
+  if (!account?.emailVerified || !account.email || account.email.includes('/')) {
+    setAccess({ user: account })
+    return
+  }
+  let owner, admin, error = false
+  const subscribe = (path, id, update) => onSnapshot(doc(db, path, id), {includeMetadataChanges:true}, snapshot => {
+    if (!snapshot.metadata.fromCache) update(snapshot.exists())
+  }, () => { error = true; update(false) })
+  function publish() {
+    if (owner !== undefined && admin !== undefined) {
+      setAccess({ user:account, isOwner:owner, isAdmin:owner || admin, accessError:error })
+    }
+  }
+  const stopOwner = subscribe('storeOwners', account.uid, value => { owner = value; publish() })
+  const stopAdmin = subscribe('storeAdmins', account.email.toLowerCase(), value => { admin = value; publish() })
+  return () => { stopOwner(); stopAdmin() }
+}
 
 export function AuthProvider({ children }) {
-  const [user, setUser]       = useState(null)
-  const [loading, setLoading] = useState(true)
-
+  const [access, setAccess] = useState({ loading:true })
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, u => {
-      setUser(u)
-      setLoading(false)
+    let stop
+    const unsubscribe = onIdTokenChanged(auth, account => {
+      stop?.()
+      setAccess({ user:account, loading:true })
+      stop = watchAccess(account, setAccess)
     })
-    return unsub
+    return () => { unsubscribe(); stop?.() }
   }, [])
-
-  const isAdmin = user?.email === ADMIN_EMAIL
 
   const loginWithEmail = (email, password) =>
     signInWithEmailAndPassword(auth, email, password)
@@ -42,7 +59,7 @@ export function AuthProvider({ children }) {
   const logout = () => signOut(auth)
 
   return (
-    <AuthContext.Provider value={{ user, loading, isAdmin, loginWithEmail, signUpWithEmail, loginWithGoogle, logout }}>
+    <AuthContext.Provider value={{ ...access, loginWithEmail, signUpWithEmail, loginWithGoogle, logout }}>
       {children}
     </AuthContext.Provider>
   )

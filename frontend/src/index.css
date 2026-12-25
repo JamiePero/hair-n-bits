@@ -5,16 +5,31 @@
 
 /* ─── CSS Design Tokens ─────────────────────────────────── */
 :root {
+  --radius-control: 14px;
+  --radius-card: clamp(18px, 1.8vw, 28px);
+  --radius-hero: clamp(26px, 3vw, 48px);
   --color-black:       #000000;
   --color-red-dark:    #490101;
   --color-red-mid:     #7D0909;
   --color-red-primary: #B40808;
   --color-red-bright:  #E62525;
-  --color-grey:        #595757;
+  --color-grey:        #aaa1a0;
   --color-white:       #FFFFFF;
   --color-gold-deep:   #C89116;
   --color-gold-light:  #F4CD59;
 
+  color-scheme: dark;
+  --page: var(--color-black);
+  --ink: var(--color-white);
+  --secondary: #ddd5d0;
+  --accent: var(--color-gold-light);
+  --bronze: var(--color-gold-deep);
+  --glow: rgba(73,1,1,0.35);
+  --wash: rgba(73,1,1,0.4);
+  --shadow: rgb(0 0 0 / .35);
+  --success: #4ade80;
+  --shipped: #60a5fa;
+  --delivered: #a78bfa;
   /* Surfaces */
   --surface-1: #0a0a0a;
   --surface-2: #111111;
@@ -30,6 +45,27 @@
   --z-nav:     60;
 }
 
+:root[data-theme="light"] {
+  color-scheme: light;
+  --page: #fffdf9;
+  --surface-1: #f8f3ed;
+  --surface-2: #ffffff;
+  --surface-3: #f3ebe4;
+  --surface-4: #cdbeb4;
+  --ink: #291818;
+  --secondary: #503b36;
+  --color-grey: #685755;
+  --accent: var(--color-red-mid);
+  --bronze: #865b0c;
+  --color-red-bright: #ac1010;
+  --glow: rgb(200 145 22 / .12);
+  --wash: #f7e5dd;
+  --shadow: rgb(73 1 1 / .08);
+  --success: #166534;
+  --shipped: #174c98;
+  --delivered: #6334a1;
+}
+
 /* ─── Base Reset ────────────────────────────────────────── */
 *, *::before, *::after { box-sizing: border-box; }
 
@@ -41,8 +77,8 @@ html {
 
 body {
   margin: 0;
-  background-color: var(--color-black);
-  color: var(--color-white);
+  background-color: var(--page);
+  color: var(--ink);
   font-family: 'DM Sans', sans-serif;
   font-size: 16px;
   line-height: 1.6;
@@ -110,7 +146,7 @@ h1, h2, h3, h4, h5, h6 {
   );
   background-size: 200% 100%;
   animation: skeleton-shimmer 1.5s ease infinite;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
 }
 
 @keyframes skeleton-shimmer {
@@ -136,7 +172,7 @@ h1, h2, h3, h4, h5, h6 {
 /* ─── Component Layer ───────────────────────────────────── */
 @layer components {
   .btn-primary {
-    @apply inline-flex items-center justify-center gap-2 px-6 py-3 rounded-sm font-sans font-medium text-sm tracking-wider uppercase transition-all duration-200 cursor-pointer;
+    @apply inline-flex items-center justify-center gap-2 px-6 py-3 rounded-full font-sans font-medium text-sm tracking-wider uppercase transition-all duration-200 cursor-pointer;
     background: var(--color-red-primary);
     color: var(--color-white);
   }
@@ -148,7 +184,7 @@ h1, h2, h3, h4, h5, h6 {
   .btn-primary:active { transform: translateY(0); }
 
   .btn-gold {
-    @apply inline-flex items-center justify-center gap-2 px-6 py-3 rounded-sm font-sans font-medium text-sm tracking-wider uppercase transition-all duration-200 cursor-pointer;
+    @apply inline-flex items-center justify-center gap-2 px-6 py-3 rounded-full font-sans font-medium text-sm tracking-wider uppercase transition-all duration-200 cursor-pointer;
     background: var(--color-gold-deep);
     color: var(--color-black);
   }
@@ -158,9 +194,9 @@ h1, h2, h3, h4, h5, h6 {
   }
 
   .btn-outline {
-    @apply inline-flex items-center justify-center gap-2 px-6 py-3 rounded-sm font-sans font-medium text-sm tracking-wider uppercase transition-all duration-200 cursor-pointer border;
+    @apply inline-flex items-center justify-center gap-2 px-6 py-3 rounded-full font-sans font-medium text-sm tracking-wider uppercase transition-all duration-200 cursor-pointer border;
     border-color: var(--color-grey);
-    color: var(--color-white);
+    color: var(--ink);
     background: transparent;
   }
   .btn-outline:hover {
@@ -168,6 +204,11 @@ h1, h2, h3, h4, h5, h6 {
     color: var(--color-red-bright);
   }
 
+  .card-product {
+    border-radius: var(--radius-card);
+    padding: 6px 6px 0;
+  }
+  .product-photo { border-radius: calc(var(--radius-card) - 6px); }
   .card-product {
     background: var(--surface-2);
     border: 1px solid var(--surface-3);
@@ -182,22 +223,22 @@ h1, h2, h3, h4, h5, h6 {
 
   .price-tag {
     font-family: 'Playfair Display', serif;
-    color: var(--color-gold-light);
+    color: var(--accent);
     font-weight: 600;
   }
 
   .badge-category {
-    @apply text-xs px-2 py-0.5 rounded-sm font-sans font-medium uppercase tracking-widest;
+    @apply text-xs px-2 py-0.5 rounded-full font-sans font-medium uppercase tracking-widest;
     background: rgba(73, 1, 1, 0.6);
     color: var(--color-gold-light);
     border: 1px solid var(--color-red-dark);
   }
 
   .input-field {
-    @apply w-full px-4 py-3 rounded-sm text-sm font-sans transition-all duration-200 outline-none;
+    @apply w-full px-4 py-3 rounded-[var(--radius-control)] text-sm font-sans transition-all duration-200 outline-none;
     background: var(--surface-3);
     border: 1px solid var(--surface-4);
-    color: var(--color-white);
+    color: var(--ink);
   }
   .input-field::placeholder { color: var(--color-grey); }
   .input-field:focus {
@@ -208,6 +249,243 @@ h1, h2, h3, h4, h5, h6 {
   .surface-card {
     background: var(--surface-2);
     border: 1px solid var(--surface-3);
-    border-radius: 2px;
+    border-radius: var(--radius-card);
   }
+}
+
+/* Salon storefront */
+.salon-nav {
+  background: var(--page);
+  border-bottom: 1px solid rgb(180 136 69 / .23);
+}
+.salon-nav > div:first-child { height: 76px; max-width: 1600px; padding-inline: 6vw; }
+.salon-links a, .salon-login, .campaign-actions a, .edit-heading a {
+  font: 500 12px/1.4 'DM Sans', sans-serif;
+  letter-spacing: .13em;
+  text-transform: uppercase;
+}
+.salon-links a { padding-block: 10px; }
+.salon-links a[aria-current] { box-shadow: inset 0 -1px var(--color-gold-deep); }
+.salon-login, .campaign-actions, .campaign-actions a, .edit-heading a, .edit-tile span {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.salon-login { padding: 9px 0 9px 20px; border-left: 1px solid var(--surface-4); }
+.salon-links a:hover, .salon-login:hover, .edit-heading a:hover { color: var(--accent); }
+.boutique { padding-top: 76px; }
+.campaign {
+  margin: clamp(10px, 1.5vw, 24px) clamp(10px, 2vw, 36px) 0;
+  border-radius: var(--radius-hero);
+  overflow: hidden;
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  min-height: clamp(520px, 45vw, 800px);
+  background: radial-gradient(ellipse at 40% 45%, var(--color-red-dark), var(--color-black) 78%);
+  border-bottom: 1px solid #f4cd5933;
+}
+.campaign-photo, .campaign::after {
+  position: absolute;
+  inset: 0 0 0 auto;
+  height: 100%;
+  width: 76%;
+  object-fit: cover;
+  object-position: 55% 36%;
+  z-index: -2;
+  mask-image: linear-gradient(to right, transparent, black 42%);
+}
+.campaign::after {
+  content: '';
+  width: 100%;
+  mask-image: none;
+  z-index: -1;
+  background: linear-gradient(90deg, #0004, transparent 68%), linear-gradient(0deg, #0008, transparent 25%);
+}
+.campaign-copy { padding: 56px 4vw; }
+.campaign-kicker {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  font-size: 11px;
+  letter-spacing: .29em;
+  text-transform: uppercase;
+  color: var(--color-gold-light);
+}
+.campaign h1 {
+  font-size: min(7.45vw, 144px);
+  line-height: 1.14;
+  letter-spacing: -.055em;
+  font-weight: 400;
+  white-space: nowrap;
+  margin: 24px 0 16px;
+}
+.campaign em, .edit-heading em { color: var(--accent); }
+.campaign-tagline { font: italic 400 clamp(22px, 2vw, 38px)/1.5 'Playfair Display', serif; }
+.campaign-word {
+  position: relative;
+  overflow: hidden;
+  font: italic 400 clamp(24px, 2vw, 38px)/1.6 'Playfair Display', serif;
+  color: var(--color-gold-light);
+  height: 1.65em;
+  margin-block: 4px 32px;
+}
+.campaign-word span { position: absolute; inset: 0; padding-left: 2px; }
+.campaign-actions { gap: clamp(20px, 2.6vw, 48px); }
+.campaign-actions a { min-height: 52px; transition: color .25s, background-color .25s; }
+.campaign-shop { border-radius: 999px; background: var(--color-gold-light); padding-inline: 30px; color: var(--color-black); }
+.campaign-shop:hover { background: var(--color-white); }
+.campaign-actions a:last-child:hover, .campaign-actions a:last-child svg { color: var(--color-gold-light); }
+.collection-edit { padding: clamp(40px, 4vw, 80px) 6vw 72px; scroll-margin-top: 76px; }
+.edit-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 32px; }
+.edit-heading h2 { font-size: clamp(34px, 3.5vw, 68px); font-weight: 400; letter-spacing: -.035em; }
+.edit-heading a { padding-block: 12px; }
+.edit-heading svg { color: var(--accent); }
+.collection-edit { --visible: 3; --space: clamp(14px, 1.6vw, 30px); }
+.edit-grid {
+  display: flex; gap: var(--space); overflow-x: auto; scroll-snap-type: x mandatory;
+  scrollbar-width: none; position: relative;
+}
+.edit-grid::-webkit-scrollbar { display: none; }
+.edit-tile {
+  flex: 0 0 calc((100% + var(--space)) / var(--visible) - var(--space));
+  min-width: 0; position: relative; scroll-snap-align: start;
+  border-radius: var(--radius-card); overflow: hidden;
+}
+.edit-tile:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
+.edit-photo { border-radius: var(--radius-card); overflow: hidden; display: flex; aspect-ratio: 4/5; background: var(--color-red-dark); }
+.edit-photo div { flex: 1; min-width: 0; overflow: hidden; }
+.edit-photo img { height: 100%; width: 100%; object-fit: cover; transition: transform .6s; }
+.edit-tile span {
+  position: absolute; inset: auto 0 0; justify-content: space-between;
+  padding: 32% 8% 8%; color: var(--color-white);
+  background: linear-gradient(transparent, rgb(0 0 0 / .84));
+  font: 500 clamp(28px, 2.6vw, 50px)/1.2 'Playfair Display', serif;
+}
+.edit-tile svg { color: var(--color-gold-light); }
+.edit-tile:hover img { transform: scale(1.05); }
+.collection-controls { display:flex; align-items:center; gap:12px; margin-top:20px; }
+.collection-controls button {
+  width:44px; height:44px; display:grid; place-items:center; border-radius:50%;
+  border:1px solid var(--bronze); color:var(--accent);
+}
+.collection-controls button:hover { background:var(--surface-3); }
+.collection-controls button:first-child svg { transform:rotate(180deg); }
+.collection-meter { height:2px; flex:1; background:var(--surface-4); margin-inline:1vw; }
+.collection-meter::after {
+  content:''; display:block; height:100%; width:calc(100% / 6 * var(--visible));
+  background:var(--bronze); transform:translateX(calc(100% * var(--slide) / var(--visible)));
+}
+
+@media (min-width: 1000px) {
+  .salon-links { gap: 38px; position: absolute; left: 50%; transform: translateX(-50%); }
+}
+@media (max-width: 999px) {
+  .salon-nav > div:first-child { padding-inline: 4vw; }
+  .salon-links { gap: 14px; }
+  .salon-links a { font-size: 10px; }
+  .collection-edit { --visible: 2; }
+  .campaign-photo { width: 75%; object-position: 45% center; }
+  .campaign-actions a { font-size: 10px; }
+  .campaign-shop { padding-inline: 18px; }
+}
+@media (max-width: 767px) {
+  .salon-nav > div:first-child { height: 64px; }
+  .boutique { padding-top: 64px; }
+  .campaign { min-height: clamp(580px, 144vw, 740px); align-items: end; }
+  .campaign-photo { width: 100%; height: 78%; object-position: 66% 28%; mask-image: linear-gradient(black 52%, transparent); }
+  .campaign::after { background: linear-gradient(0deg, black, #120000aa 32%, transparent 68%); }
+  .campaign-copy { padding: 0 4vw 32px; width: 100%; }
+  .campaign-kicker { font-size: 9px; letter-spacing: .22em; gap: 10px; }
+  .campaign h1 { font-size: min(13.3vw, 80px); margin: 13px 0 8px; }
+  .campaign-tagline, .campaign-word { font-size: clamp(18px, 5vw, 26px); }
+  .campaign-word { margin: 2px 0 18px; }
+  .campaign-actions { gap: 4vw; }
+  .campaign-actions a { gap: 7px; font-size: clamp(9px, 2.5vw, 12px); letter-spacing: .08em; min-height: 46px; }
+  .campaign-shop { padding-inline: 4vw; }
+  .edit-heading { margin-bottom: 20px; }
+  .edit-heading h2 { font-size: min(7.6vw, 36px); }
+  .edit-heading a { font-size: 9px; gap: 5px; }
+  .collection-edit { --visible: 1; }
+  .collection-edit { padding: 32px 5vw 48px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .edit-tile:hover img { transform: none; }
+}
+
+.theme-picker {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+}
+.theme-picker select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.theme-picker:hover { background: var(--surface-3); }
+.theme-picker:focus-within { outline: 2px solid var(--bronze); }
+[data-theme="light"] .campaign {
+  background: linear-gradient(105deg, #faf1df, #f2dbcd 55%, #e8c9bd);
+  color: var(--color-red-dark);
+}
+[data-theme="light"] .campaign-photo {
+  mask-image: linear-gradient(to right, transparent 15%, black 44%);
+}
+[data-theme="light"] .campaign::after { background: none; }
+[data-theme="light"] .campaign-kicker { color: var(--bronze); }
+[data-theme="light"] .campaign-word,
+[data-theme="light"] .campaign-actions a:last-child svg,
+[data-theme="light"] .campaign-actions a:last-child:hover { color: var(--accent); }
+[data-theme="light"] .campaign-shop,
+[data-theme="light"] .btn-gold { background: var(--color-red-mid); color: var(--color-white); }
+[data-theme="light"] .campaign-shop:hover,
+[data-theme="light"] .btn-gold:hover { background: var(--color-red-primary); }
+[data-theme="light"] .card-product, [data-theme="light"] .surface-card {
+  box-shadow: 0 6px 25px var(--shadow);
+}
+[data-theme="light"] .salon-nav img[alt="Hair 'N' Bits"] { filter: brightness(.72); }
+@media (max-width: 767px) {
+  [data-theme="light"] .campaign-photo { mask-image: linear-gradient(black 49%, transparent 80%); }
+  [data-theme="light"] .campaign::after { background: linear-gradient(transparent 40%, #f8e9dc 56%); }
+}
+
+@media (min-width:1024px) {
+  .salon-links { position: static; transform: none; gap: clamp(16px,1.8vw,32px); }
+}
+@media (min-width:1024px) and (max-width:1200px) {
+  .salon-nav > div:first-child { padding-inline: 3vw; }
+  .salon-links a { font-size: 10px; }
+}
+.mobile-links { display:grid; }
+.mobile-links a { padding:12px 0; }
+.mobile-links a[aria-current], .salon-links a[aria-current], .boutique-page em, .story-invite em { color: var(--accent); }
+.boutique-page, .story-invite { width:90%; max-width:1200px; margin:auto; color:var(--ink); }
+.boutique-page { padding-top:clamp(108px,11vw,170px); }
+.boutique-grid { display:grid; gap:clamp(26px,6vw,100px); }
+@media (min-width:768px) {
+  .boutique-grid { grid-template-columns:minmax(0,1.2fr) minmax(320px,1fr); }
+}
+.boutique-page h1, .story-invite h2 { font:500 clamp(39px,5vw,78px)/1.1 'Playfair Display',serif; margin:20px 0 28px; letter-spacing:-.035em; }
+.boutique-page h2, .review-panel h2 { font:500 clamp(24px,2.3vw,34px)/1.2 'Playfair Display',serif; }
+.boutique-page p:not(.campaign-kicker), .story-invite p:not(.campaign-kicker), .review-panel p { line-height:1.8; color:var(--secondary); margin-top:1em; }
+.review-panel { padding:clamp(22px,3vw,44px); overflow-wrap:anywhere; min-width:0; }
+.story-invite { text-align:center; padding:clamp(36px,6vw,84px) 6%; background:var(--surface-2); border-radius:var(--radius-hero); }
+.story-invite .campaign-kicker { justify-content:center; }
+.story-invite a { margin-top:28px; }
+
+.home-reviews { padding: 0 6vw clamp(32px,5vw,72px); }
+.home-reviews em { color: var(--accent); }
+.home-reviews .review-panel p { display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
+
+@media (max-width: 767px) {
+  .catalog-table thead { display:none; }
+  .catalog-table tbody, .catalog-table tr { display:grid; }
+  .catalog-table tr { grid-template-columns: 1fr 1fr; padding: 12px; align-items:center; }
+  .catalog-table td { padding: 6px; overflow-wrap:anywhere; }
+  .catalog-table td:nth-child(2), .catalog-table td:last-child { grid-column:1/-1; }
+  .catalog-table td:nth-child(3) { grid-area: 1/2; }
+  .catalog-table td:nth-child(5)::before { content:'Stock '; }
+  .catalog-table td:last-child button { flex:1; min-height:44px; }
 }

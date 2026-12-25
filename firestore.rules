@@ -1,0 +1,70 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function verified() {
+      return request.auth != null && request.auth.token.email_verified == true
+        && request.auth.token.email is string;
+    }
+    function owner() {
+      return verified() && exists(/databases/$(database)/documents/storeOwners/$(request.auth.uid));
+    }
+    function staff() {
+      return owner() || (verified() &&
+        exists(/databases/$(database)/documents/storeAdmins/$(request.auth.token.email.lower())));
+    }
+
+    // Only Firebase console / trusted Admin SDK can establish or change ownership.
+    match /storeOwners/{uid} {
+      allow get: if verified() && request.auth.uid == uid;
+    }
+    match /storeAdmins/{email} {
+      allow get: if owner() || (verified() && request.auth.token.email.lower() == email);
+      allow list, delete: if owner();
+      allow create: if owner() && email == email.lower() && email.size() <= 254
+        && email.matches('[^/@ ]+@[^/@ ]+[.][^/@ ]+')
+        && email != request.auth.token.email.lower()
+        && request.resource.data.keys().hasOnly(['createdAt','addedBy'])
+        && request.resource.data.addedBy == request.auth.uid
+        && request.resource.data.createdAt == request.time;
+    }
+    match /products/{id} {
+      allow read: if true;
+      allow delete: if staff();
+      allow create, update: if staff() && validProduct(request.resource.data)
+        && (request.method == 'create' ? request.resource.data.createdAt == request.time
+          : request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['name','category','price','stock','description','imageUrl']));
+      function validProduct(p) {
+        return p.name is string && p.name.size() > 0 && p.name.size() <= 200
+          && p.price is number && p.price > 0 && p.price <= 10000000
+          && p.stock is int && p.stock >= 0
+          && p.description is string && p.imageUrl is string
+          && p.category in ['wigs','hair-mesh','beads','dresses','shoes','jewelry']
+          && p.keys().hasOnly(['name','category','price','stock','description','imageUrl','createdAt']);
+      }
+    }
+    match /orders/{id} {
+      allow read: if staff();
+      allow update: if staff() && resource.data.paystackRef is string
+        && resource.data.paystackRef.size() > 0
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+        && ((resource.data.status == 'paid' && request.resource.data.status == 'shipped')
+         || (resource.data.status == 'shipped' && request.resource.data.status == 'delivered'));
+    }
+    match /reviews/{reviewId} {
+      allow read: if resource.data.status == 'published' || staff();
+      allow delete: if staff();
+      allow create: if verified()
+        && request.resource.data.keys().hasOnly(['name','rating','text','status','createdAt'])
+        && request.resource.data.status == 'pending'
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.name is string && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 50
+        && request.resource.data.text is string && request.resource.data.text.size() >= 10
+        && request.resource.data.text.size() <= 800
+        && request.resource.data.rating is int && request.resource.data.rating in [1,2,3,4,5];
+      allow update: if staff()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+        && request.resource.data.status in ['pending','published'];
+    }
+  }
+}

@@ -16,11 +16,11 @@ export default function NotFoundPage() {
       >
         <h1
           className="font-display font-bold leading-none mb-4"
-          style={{ fontSize: 'clamp(6rem, 20vw, 14rem)', color: 'rgba(73,1,1,0.4)' }}
+          style={{ fontSize: 'clamp(6rem, 20vw, 14rem)', color: 'var(--wash)' }}
         >
           404
         </h1>
-        <h2 className="font-display text-3xl font-semibold -mt-8 mb-4" style={{ color: 'var(--color-white)' }}>
+        <h2 className="font-display text-3xl font-semibold -mt-8 mb-4" style={{ color: 'var(--ink)' }}>
           Page Not Found
         </h2>
         <p className="font-sans text-sm mb-8 max-w-sm mx-auto" style={{ color: 'var(--color-grey)' }}>

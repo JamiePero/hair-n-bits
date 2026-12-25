@@ -1,3 +1,4 @@
+import { productImage } from '../productImage'
 import { useEffect, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
@@ -15,7 +16,7 @@ const CATEGORY_LABELS = {
 
 export default function ProductDetailPage() {
   const { id } = useParams()
-  const { dispatch, setIsOpen } = useCart()
+  const { items, dispatch, setIsOpen } = useCart()
   const [product, setProduct]   = useState(null)
   const [related, setRelated]   = useState([])
   const [quantity, setQuantity] = useState(1)
@@ -23,6 +24,8 @@ export default function ProductDetailPage() {
 
   useEffect(() => {
     window.scrollTo(0, 0)
+    setProduct(null)
+    setRelated([])
     setLoading(true)
     setQuantity(1)
     async function fetchProduct() {
@@ -56,9 +59,11 @@ export default function ProductDetailPage() {
 
   function addToCart() {
     if (!product) return
-    dispatch({ type: 'ADD_ITEM', payload: { id: product.id, name: product.name, price: product.price, imageUrl: product.imageUrl, category: product.category, quantity } })
+    const inCart = items.find(i => i.id === product.id)?.quantity || 0
+    if (inCart + quantity > product.stock) return toast.error('There isn’t enough stock to add more.')
+    dispatch({ type: 'ADD_ITEM', payload: { id: product.id, name: product.name, price: product.price, imageUrl: product.imageUrl, stock: product.stock, category: product.category, quantity } })
     toast.success(`${product.name} added to cart`, {
-      style: { background: '#1a1a1a', color: '#fff', border: '1px solid #B40808' },
+      style: { background: 'var(--surface-2)', color: 'var(--ink)', border: '1px solid #B40808' },
       iconTheme: { primary: '#B40808', secondary: '#fff' },
     })
     setIsOpen(true)
@@ -84,7 +89,7 @@ export default function ProductDetailPage() {
   if (!product) {
     return (
       <main className="pt-32 text-center">
-        <h2 className="font-display text-3xl mb-4" style={{ color: 'var(--color-white)' }}>Product not found</h2>
+        <h2 className="font-display text-3xl mb-4" style={{ color: 'var(--ink)' }}>Product not found</h2>
         <Link to="/shop" className="btn-primary">Back to Shop</Link>
       </main>
     )
@@ -95,11 +100,11 @@ export default function ProductDetailPage() {
       {/* Breadcrumb */}
       <div className="max-w-7xl mx-auto px-6 py-4">
         <nav className="font-sans text-xs" style={{ color: 'var(--color-grey)' }}>
-          <Link to="/" className="hover:text-white transition-colors">Home</Link>
+          <Link to="/" className="hover:text-[var(--ink)] transition-colors">Home</Link>
           <span className="mx-2">/</span>
-          <Link to="/shop" className="hover:text-white transition-colors">Shop</Link>
+          <Link to="/shop" className="hover:text-[var(--ink)] transition-colors">Shop</Link>
           <span className="mx-2">/</span>
-          <span style={{ color: 'var(--color-white)' }}>{product.name}</span>
+          <span style={{ color: 'var(--ink)' }}>{product.name}</span>
         </nav>
       </div>
 
@@ -110,11 +115,11 @@ export default function ProductDetailPage() {
           initial={{ opacity: 0, x: -30 }}
           animate={{ opacity: 1, x: 0 }}
           transition={{ duration: 0.5 }}
-          className="relative overflow-hidden"
+          className="relative rounded-[var(--radius-card)] overflow-hidden"
           style={{ background: 'var(--surface-2)', border: '1px solid var(--surface-3)' }}
         >
           <img
-            src={product.imageUrl || `https://placehold.co/600x750?text=Hair+N+Bits`}
+            src={productImage(product)}
             alt={product.name}
             className="w-full object-cover"
             style={{ aspectRatio: '4/5' }}
@@ -134,7 +139,7 @@ export default function ProductDetailPage() {
           </span>
 
           {/* Name */}
-          <h1 className="font-display text-3xl sm:text-4xl font-bold leading-tight" style={{ color: 'var(--color-white)' }}>
+          <h1 className="font-display text-3xl sm:text-4xl font-bold leading-tight" style={{ color: 'var(--ink)' }}>
             {product.name}
           </h1>
 
@@ -145,14 +150,14 @@ export default function ProductDetailPage() {
 
           {/* Description */}
           {product.description && (
-            <p className="font-sans text-sm leading-relaxed" style={{ color: 'rgba(255,255,255,0.7)' }}>
+            <p className="font-sans text-sm leading-relaxed" style={{ color: 'var(--secondary)' }}>
               {product.description}
             </p>
           )}
 
           {/* Stock */}
           {product.stock !== undefined && (
-            <p className="font-sans text-xs" style={{ color: product.stock > 0 ? '#4ade80' : 'var(--color-red-bright)' }}>
+            <p className="font-sans text-xs" style={{ color: product.stock > 0 ? 'var(--success)' : 'var(--color-red-bright)' }}>
               {product.stock > 0 ? `${product.stock} in stock` : 'Out of stock'}
             </p>
           )}
@@ -162,25 +167,26 @@ export default function ProductDetailPage() {
           {/* Quantity selector */}
           <div className="flex items-center gap-4">
             <span className="font-sans text-sm" style={{ color: 'var(--color-grey)' }}>Quantity</span>
-            <div className="flex items-center gap-0" style={{ border: '1px solid var(--surface-4)' }}>
+            <div className="flex items-center gap-0 rounded-full overflow-hidden" style={{ border: '1px solid var(--surface-4)' }}>
               <button
                 onClick={() => setQuantity(q => Math.max(1, q - 1))}
                 className="w-10 h-10 flex items-center justify-center cursor-pointer transition-colors hover:bg-white/5 font-sans text-lg"
-                style={{ color: 'var(--color-white)' }}
+                style={{ color: 'var(--ink)' }}
                 aria-label="Decrease"
               >
                 −
               </button>
               <span
                 className="w-10 h-10 flex items-center justify-center font-sans text-sm"
-                style={{ borderLeft: '1px solid var(--surface-4)', borderRight: '1px solid var(--surface-4)', color: 'var(--color-white)' }}
+                style={{ borderLeft: '1px solid var(--surface-4)', borderRight: '1px solid var(--surface-4)', color: 'var(--ink)' }}
               >
                 {quantity}
               </span>
               <button
+                disabled={quantity >= product.stock}
                 onClick={() => setQuantity(q => q + 1)}
                 className="w-10 h-10 flex items-center justify-center cursor-pointer transition-colors hover:bg-white/5 font-sans text-lg"
-                style={{ color: 'var(--color-white)' }}
+                style={{ color: 'var(--ink)' }}
                 aria-label="Increase"
               >
                 +
@@ -206,7 +212,7 @@ export default function ProductDetailPage() {
           style={{ background: 'var(--surface-1)', borderTop: '1px solid rgba(89,87,87,0.3)' }}
         >
           <div className="max-w-7xl mx-auto px-6">
-            <h2 className="font-display text-3xl font-bold mb-10" style={{ color: 'var(--color-white)' }}>
+            <h2 className="font-display text-3xl font-bold mb-10" style={{ color: 'var(--ink)' }}>
               You May Also Like
             </h2>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4 md:gap-6">

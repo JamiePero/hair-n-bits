@@ -1,3 +1,4 @@
+import { restoreCart } from '../payment'
 import { createContext, useContext, useReducer, useEffect, useState } from 'react'
 
 const CartContext = createContext(null)
@@ -13,7 +14,7 @@ function cartReducer(state, action) {
           ...state,
           items: state.items.map(i =>
             i.id === action.payload.id
-              ? { ...i, quantity: i.quantity + (action.payload.quantity || 1) }
+              ? { ...i, stock: action.payload.stock, quantity: Math.min(action.payload.stock ?? Infinity, i.quantity + (action.payload.quantity || 1)) }
               : i
           ),
         }
@@ -45,16 +46,14 @@ function cartReducer(state, action) {
 }
 
 export function CartProvider({ children }) {
-  const [state, dispatch] = useReducer(cartReducer, { items: [] })
-  const [isOpen, setIsOpen] = useState(false)
-
-  // Hydrate from localStorage on mount
-  useEffect(() => {
+  const [state, dispatch] = useReducer(cartReducer, null, () => {
     try {
-      const saved = localStorage.getItem(STORAGE_KEY)
-      if (saved) dispatch({ type: 'HYDRATE', payload: JSON.parse(saved) })
-    } catch (_) {}
-  }, [])
+      const items = JSON.parse(localStorage.getItem(STORAGE_KEY))
+      return { items: restoreCart(items) }
+    } catch {}
+    return { items: [] }
+  })
+  const [isOpen, setIsOpen] = useState(false)
 
   // Persist to localStorage
   useEffect(() => {

@@ -1,3 +1,4 @@
+import { productImage } from '../productImage'
 import { memo } from 'react'
 import { Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
@@ -14,14 +15,16 @@ const CATEGORY_LABELS = {
 }
 
 export default memo(function ProductCard({ product, index = 0 }) {
-  const { dispatch, setIsOpen } = useCart()
+  const { items, dispatch, setIsOpen } = useCart()
 
   function addToCart(e) {
     e.preventDefault()
     e.stopPropagation()
-    dispatch({ type: 'ADD_ITEM', payload: { id: product.id, name: product.name, price: product.price, imageUrl: product.imageUrl, category: product.category } })
+    const inCart = items.find(i => i.id === product.id)?.quantity || 0
+    if (inCart + 1 > product.stock) return toast.error('There isn’t enough stock to add more.')
+    dispatch({ type: 'ADD_ITEM', payload: { id: product.id, name: product.name, price: product.price, imageUrl: product.imageUrl, stock: product.stock, category: product.category } })
     toast.success(`${product.name} added to cart`, {
-      style: { background: '#1a1a1a', color: '#fff', border: '1px solid #B40808' },
+      style: { background: 'var(--surface-2)', color: 'var(--ink)', border: '1px solid #B40808' },
       iconTheme: { primary: '#B40808', secondary: '#fff' },
     })
   }
@@ -35,9 +38,9 @@ export default memo(function ProductCard({ product, index = 0 }) {
     >
       <Link to={`/product/${product.id}`} className="block card-product group overflow-hidden">
         {/* Image */}
-        <div className="relative overflow-hidden aspect-[4/5] bg-[var(--surface-3)]">
+        <div className="product-photo relative overflow-hidden aspect-[4/5] bg-[var(--surface-3)]">
           <img
-            src={product.imageUrl || `https://placehold.co/400x500?text=Hair+N+Bits`}
+            src={productImage(product)}
             alt={product.name}
             loading="lazy"
             className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
@@ -54,21 +57,22 @@ export default memo(function ProductCard({ product, index = 0 }) {
         </div>
 
         {/* Info */}
-        <div className="p-4">
-          <h3 className="font-sans font-medium text-sm leading-snug mb-2 line-clamp-2" style={{ color: 'var(--color-white)' }}>
+        <div className="px-2 py-3">
+          <h3 className="font-sans font-medium text-sm leading-snug mb-2 line-clamp-2" style={{ color: 'var(--ink)' }}>
             {product.name}
           </h3>
           <div className="flex items-center justify-between gap-2">
             <span className="price-tag text-base">₵{product.price?.toLocaleString('en-GH')}</span>
             <button
+              disabled={product.stock === 0}
               onClick={addToCart}
-              className="p-2 rounded-sm transition-all duration-200 cursor-pointer hover:scale-110 active:scale-95"
+              className="p-2 rounded-full transition-all duration-200 cursor-pointer hover:scale-110 active:scale-95"
               style={{ background: 'var(--color-red-dark)', color: 'var(--color-white)' }}
               onMouseEnter={e => e.currentTarget.style.background = 'var(--color-red-primary)'}
               onMouseLeave={e => e.currentTarget.style.background = 'var(--color-red-dark)'}
-              aria-label={`Add ${product.name} to cart`}
+              aria-label={product.stock === 0 ? 'Sold out' : `Add ${product.name} to cart`}
             >
-              <AddCartIcon />
+              {product.stock === 0 ? 'Sold out' : <AddCartIcon />}
             </button>
           </div>
         </div>

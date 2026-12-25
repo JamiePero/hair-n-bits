@@ -1,13 +1,14 @@
+import { productImage } from '../productImage'
 import { useState, useEffect } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
-import { collection, addDoc, serverTimestamp } from 'firebase/firestore'
+import { doc, getDocFromServer } from 'firebase/firestore'
 import { db } from '../firebase/config'
 import { useCart } from '../context/CartContext'
 import { useAuth } from '../context/AuthContext'
 import toast from 'react-hot-toast'
 
-const BACKEND = import.meta.env.VITE_RAILWAY_BACKEND_URL || 'http://localhost:3000'
+import { initialize, updateCart, cartKey } from '../payment'
 
 // ─── step: 'gate' → show sign-in vs guest prompt (only for guests)
 //          'form' → show the delivery + pay form
@@ -19,6 +20,8 @@ export default function CheckoutPage() {
 
   // If user is already signed in skip the gate entirely
   const [step, setStep]       = useState(user ? 'form' : 'gate')
+  const [revision, setRevision] = useState(null)
+  const review = revision?.key === cartKey(items) ? revision : null
   const [loading, setLoading] = useState(false)
 
   // Auth sub-form (used inside the gate if they choose "sign in first")
@@ -49,7 +52,7 @@ export default function CheckoutPage() {
       setForm(f => ({
         customerName: f.customerName || user.displayName || '',
         email:        f.email        || user.email        || '',
-        phone:        f.phone,
+        phone:        f.phone || user.phoneNumber || '',
         address:      f.address,
       }))
     }
@@ -68,7 +71,7 @@ export default function CheckoutPage() {
       // useEffect above will advance step once user state updates
     } catch {
       toast.error('Incorrect email or password.', {
-        style: { background: '#1a1a1a', color: '#fff', border: '1px solid #E62525' },
+        style: { background: 'var(--surface-2)', color: 'var(--ink)', border: '1px solid #E62525' },
       })
     } finally {
       setAuthBusy(false)
@@ -81,7 +84,7 @@ export default function CheckoutPage() {
       await loginWithGoogle()
     } catch {
       toast.error('Google sign-in failed.', {
-        style: { background: '#1a1a1a', color: '#fff', border: '1px solid #E62525' },
+        style: { background: 'var(--surface-2)', color: 'var(--ink)', border: '1px solid #E62525' },
       })
     } finally {
       setAuthBusy(false)
@@ -93,47 +96,39 @@ export default function CheckoutPage() {
     e.preventDefault()
     if (items.length === 0) { toast.error('Your cart is empty'); return }
 
+    if (loading || review) return
     setLoading(true)
     try {
-      const orderRef = await addDoc(collection(db, 'orders'), {
-        ...form,
-        items: items.map(({ id, name, price, quantity }) => ({ productId: id, name, price, quantity })),
-        total: subtotal,
-        status: 'pending',
-        paystackRef: '',
-        userId: user?.uid || null,
-        createdAt: serverTimestamp(),
-      })
-
-      const res = await fetch(`${BACKEND}/api/paystack/initialize`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email:   form.email,
-          amount:  subtotal * 100,
-          orderId: orderRef.id,
-        }),
-      })
-
-      const data = await res.json()
-      if (!data.authorization_url) throw new Error(data.message || 'Payment init failed')
-
-      window.location.href = data.authorization_url
-    } catch (err) {
-      console.error(err)
-      toast.error(err.message || 'Something went wrong. Please try again.', {
-        style: { background: '#1a1a1a', color: '#fff', border: '1px solid #E62525' },
-      })
+      const url = await initialize(form, items, user)
+      if (url) return window.location.assign(url)
+      const products = await Promise.all(items.map(async item =>
+        (await getDocFromServer(doc(db, 'products', item.id))).data()
+      ))
+      const next = updateCart(items, products)
+      if (next.changes.length) setRevision(next)
+      else toast.error('Availability changed. Check your cart and try again.')
+    } catch {
+      toast.error('Could not start checkout. Check your details and connection, then try again.')
     } finally {
       setLoading(false)
     }
   }
 
   // ── Empty cart guard ─────────────────────────────────────────
+  if (import.meta.env.VITE_CHECKOUT_PAUSED === 'true') {
+    return (
+      <main className="pt-32 text-center px-6">
+        <h1 className="font-display text-3xl mb-4">Online checkout opens soon</h1>
+        <p className="mb-8">You can keep browsing. Your cart is saved on this device.</p>
+        <Link to="/shop" className="btn-primary">Continue shopping</Link>
+      </main>
+    )
+  }
+
   if (items.length === 0) {
     return (
       <main className="pt-32 text-center px-6">
-        <h2 className="font-display text-3xl mb-4" style={{ color: 'var(--color-white)' }}>Your cart is empty</h2>
+        <h2 className="font-display text-3xl mb-4" style={{ color: 'var(--ink)' }}>Your cart is empty</h2>
         <p className="font-sans text-sm mb-8" style={{ color: 'var(--color-grey)' }}>Add some items before checking out.</p>
         <button onClick={() => navigate('/shop')} className="btn-primary">Shop Now</button>
       </main>
@@ -146,7 +141,7 @@ export default function CheckoutPage() {
       <div
         className="py-14 px-6 text-center"
         style={{
-          background: 'linear-gradient(to bottom, rgba(73,1,1,0.4), var(--color-black))',
+          background: 'linear-gradient(to bottom, var(--wash), var(--page))',
           borderBottom: '1px solid rgba(89,87,87,0.3)',
         }}
       >
@@ -154,7 +149,7 @@ export default function CheckoutPage() {
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           className="font-display text-4xl font-bold"
-          style={{ color: 'var(--color-white)' }}
+          style={{ color: 'var(--ink)' }}
         >
           Checkout
         </motion.h1>
@@ -172,14 +167,14 @@ export default function CheckoutPage() {
                     className="w-5 h-5 rounded-full flex items-center justify-center font-sans text-[10px] font-bold"
                     style={{
                       background: done ? 'var(--color-gold-deep)' : active ? 'var(--color-red-primary)' : 'var(--surface-3)',
-                      color: (done || active) ? '#000' : 'var(--color-grey)',
+                      color: done ? '#000' : active ? '#fff' : 'var(--color-grey)',
                     }}
                   >
                     {done ? '✓' : i + 1}
                   </span>
                   <span
                     className="font-sans text-xs hidden sm:inline"
-                    style={{ color: active ? 'var(--color-white)' : 'var(--color-grey)' }}
+                    style={{ color: active ? 'var(--ink)' : 'var(--color-grey)' }}
                   >
                     {label}
                   </span>
@@ -216,7 +211,7 @@ export default function CheckoutPage() {
                     exit={{ opacity: 0 }}
                     className="space-y-4"
                   >
-                    <p className="font-display text-xl text-center mb-8" style={{ color: 'var(--color-white)' }}>
+                    <p className="font-display text-xl text-center mb-8" style={{ color: 'var(--ink)' }}>
                       How would you like to continue?
                     </p>
 
@@ -232,12 +227,12 @@ export default function CheckoutPage() {
                       <div className="flex items-start gap-4">
                         <div
                           className="w-10 h-10 rounded-full flex-shrink-0 flex items-center justify-center mt-0.5"
-                          style={{ background: 'rgba(73,1,1,0.5)', border: '1px solid var(--color-red-dark)' }}
+                          style={{ background: 'var(--wash)', border: '1px solid var(--color-red-dark)' }}
                         >
                           <UserIcon />
                         </div>
                         <div>
-                          <p className="font-sans font-semibold text-sm" style={{ color: 'var(--color-white)' }}>
+                          <p className="font-sans font-semibold text-sm" style={{ color: 'var(--ink)' }}>
                             Sign in to your account
                           </p>
                           <p className="font-sans text-xs mt-1 leading-relaxed" style={{ color: 'var(--color-grey)' }}>
@@ -254,18 +249,18 @@ export default function CheckoutPage() {
                       onClick={() => setStep('form')}
                       className="w-full text-left surface-card p-5 cursor-pointer transition-all duration-200"
                       style={{ border: '1px solid rgba(89,87,87,0.4)' }}
-                      onMouseEnter={e => e.currentTarget.style.borderColor = 'var(--color-gold-deep)'}
+                      onMouseEnter={e => e.currentTarget.style.borderColor = 'var(--bronze)'}
                       onMouseLeave={e => e.currentTarget.style.borderColor = 'rgba(89,87,87,0.4)'}
                     >
                       <div className="flex items-start gap-4">
                         <div
                           className="w-10 h-10 rounded-full flex-shrink-0 flex items-center justify-center mt-0.5"
-                          style={{ background: 'rgba(26,16,0,0.6)', border: '1px solid var(--color-gold-dark)' }}
+                          style={{ background: 'var(--wash)', border: '1px solid var(--bronze)' }}
                         >
                           <GuestIcon />
                         </div>
                         <div>
-                          <p className="font-sans font-semibold text-sm" style={{ color: 'var(--color-white)' }}>
+                          <p className="font-sans font-semibold text-sm" style={{ color: 'var(--ink)' }}>
                             Continue as guest
                           </p>
                           <p className="font-sans text-xs mt-1 leading-relaxed" style={{ color: 'var(--color-grey)' }}>
@@ -292,12 +287,12 @@ export default function CheckoutPage() {
                       <button
                         type="button"
                         onClick={() => setAuthMode(null)}
-                        className="p-1.5 rounded-sm cursor-pointer hover:bg-white/5 transition-colors"
+                        className="p-1.5 rounded-full cursor-pointer hover:bg-white/5 transition-colors"
                         aria-label="Back"
                       >
                         <BackIcon />
                       </button>
-                      <h2 className="font-display text-xl font-semibold" style={{ color: 'var(--color-white)' }}>
+                      <h2 className="font-display text-xl font-semibold" style={{ color: 'var(--ink)' }}>
                         Sign In
                       </h2>
                     </div>
@@ -366,7 +361,7 @@ export default function CheckoutPage() {
                       <button
                         type="button"
                         onClick={() => { setAuthMode(null); setStep('form') }}
-                        className="underline cursor-pointer transition-colors hover:text-white"
+                        className="underline cursor-pointer transition-colors hover:text-[var(--ink)]"
                       >
                         Continue as guest instead
                       </button>
@@ -393,14 +388,14 @@ export default function CheckoutPage() {
               {/* Delivery form */}
               <form onSubmit={handleCheckout} className="space-y-6">
                 <div className="flex items-center justify-between">
-                  <h2 className="font-display text-2xl font-semibold" style={{ color: 'var(--color-white)' }}>
+                  <h2 className="font-display text-2xl font-semibold" style={{ color: 'var(--ink)' }}>
                     Delivery Details
                   </h2>
                   {/* Show signed-in indicator OR back-to-gate link for guests */}
                   {user ? (
                     <span
-                      className="font-sans text-xs px-3 py-1 rounded-sm flex items-center gap-1.5"
-                      style={{ background: 'rgba(73,1,1,0.4)', color: 'var(--color-gold-light)', border: '1px solid var(--color-red-dark)' }}
+                      className="font-sans text-xs px-3 py-1 rounded-full flex items-center gap-1.5"
+                      style={{ background: 'var(--wash)', color: 'var(--accent)', border: '1px solid var(--color-red-dark)' }}
                     >
                       <UserIcon size={11} /> {user.email}
                     </span>
@@ -408,7 +403,7 @@ export default function CheckoutPage() {
                     <button
                       type="button"
                       onClick={() => setStep('gate')}
-                      className="font-sans text-xs underline cursor-pointer transition-colors hover:text-white"
+                      className="font-sans text-xs underline cursor-pointer transition-colors hover:text-[var(--ink)]"
                       style={{ color: 'var(--color-grey)' }}
                     >
                       ← Back
@@ -473,9 +468,20 @@ export default function CheckoutPage() {
                   </div>
                 </div>
 
+                {review && (
+                  <section role="alert" className="surface-card p-5 space-y-3">
+                    <h3 className="font-display text-xl text-[var(--accent)]">Your cart has changed</h3>
+                    {review.changes.map((line, i) => <p key={i}>{line}</p>)}
+                    <button type="button" className="btn-outline w-full" onClick={() => {
+                      dispatch({ type: 'HYDRATE', payload: review.items })
+                      setRevision(null)
+                    }}>Update cart</button>
+                    <p className="text-sm">Review the new total before paying.</p>
+                  </section>
+                )}
                 <button
                   type="submit"
-                  disabled={loading}
+                  disabled={loading || !!review}
                   className="btn-gold w-full py-4 text-base font-semibold disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-3"
                 >
                   {loading ? <><SpinnerIcon /> Processing…</> : <><PaystackIcon /> Pay ₵{subtotal.toLocaleString('en-GH')} with Paystack</>}
@@ -493,18 +499,18 @@ export default function CheckoutPage() {
                 transition={{ duration: 0.4, delay: 0.1 }}
                 className="surface-card p-6 space-y-4 h-fit"
               >
-                <h2 className="font-display text-xl font-semibold" style={{ color: 'var(--color-white)' }}>
+                <h2 className="font-display text-xl font-semibold" style={{ color: 'var(--ink)' }}>
                   Order Summary
                 </h2>
                 <div style={{ height: '1px', background: 'rgba(89,87,87,0.3)' }} />
                 <ul className="space-y-3">
                   {items.map(item => (
                     <li key={item.id} className="flex items-start gap-3">
-                      <div className="w-12 h-14 flex-shrink-0 overflow-hidden" style={{ background: 'var(--surface-3)' }}>
-                        <img src={item.imageUrl || 'https://placehold.co/48x56?text=HNB'} alt={item.name} className="w-full h-full object-cover" />
+                      <div className="w-12 h-14 rounded-xl flex-shrink-0 overflow-hidden" style={{ background: 'var(--surface-3)' }}>
+                        <img src={productImage(item)} alt={item.name} className="w-full h-full object-cover" />
                       </div>
                       <div className="flex-1 min-w-0">
-                        <p className="font-sans text-xs leading-snug" style={{ color: 'var(--color-white)' }}>{item.name}</p>
+                        <p className="font-sans text-xs leading-snug" style={{ color: 'var(--ink)' }}>{item.name}</p>
                         <p className="font-sans text-xs mt-0.5" style={{ color: 'var(--color-grey)' }}>Qty: {item.quantity}</p>
                       </div>
                       <span className="price-tag text-sm flex-shrink-0">₵{(item.price * item.quantity).toLocaleString('en-GH')}</span>
@@ -551,7 +557,7 @@ const UserIcon = ({ size = 16 }) => (
   </svg>
 )
 const GuestIcon = () => (
-  <svg aria-hidden="true" style={{ pointerEvents: 'none' }} width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ color: 'var(--color-gold-deep)' }}>
+  <svg aria-hidden="true" style={{ pointerEvents: 'none' }} width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" color="var(--bronze)" >
     <circle cx="12" cy="12" r="10"/><path d="M12 8v4l3 3"/>
   </svg>
 )

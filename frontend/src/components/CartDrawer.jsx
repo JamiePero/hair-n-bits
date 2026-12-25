@@ -1,15 +1,30 @@
+import { useEffect, useState } from 'react'
+import { doc, onSnapshot } from 'firebase/firestore'
+import { db } from '../firebase/config'
+import { productImage } from '../productImage'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Link } from 'react-router-dom'
 import { useCart } from '../context/CartContext'
 import toast from 'react-hot-toast'
 
 export default function CartDrawer() {
-  const { items, subtotal, isOpen, setIsOpen, dispatch } = useCart()
+  const { items, itemCount, subtotal, isOpen, setIsOpen, dispatch } = useCart()
+
+  const [inventory, setInventory] = useState({})
+  const ids = JSON.stringify(items.map(i=>i.id))
+  useEffect(() => {
+    if (!isOpen) return
+    const stops = JSON.parse(ids).filter(id=>!id.includes('/')).map(id =>
+      onSnapshot(doc(db,'products',id), snap => {
+        setInventory(previous=>({...previous,[id]:snap.data()?.stock ?? 0}))
+      }, () => setInventory(previous=>({...previous,[id]:0}))))
+    return () => stops.forEach(stop=>stop())
+  }, [ids, isOpen])
 
   function removeItem(id, name) {
     dispatch({ type: 'REMOVE_ITEM', payload: id })
     toast(`${name} removed`, {
-      style: { background: '#1a1a1a', color: '#fff', border: '1px solid #595757' },
+      style: { background: 'var(--surface-2)', color: 'var(--ink)', border: '1px solid #595757' },
     })
   }
 
@@ -39,7 +54,7 @@ export default function CartDrawer() {
             animate={{ x: 0 }}
             exit={{ x: '100%' }}
             transition={{ type: 'spring', damping: 28, stiffness: 260 }}
-            className="fixed top-0 right-0 h-full z-[56] w-full max-w-md flex flex-col"
+            className="fixed top-0 right-0 h-full z-[56] w-full max-w-md sm:rounded-l-3xl overflow-hidden flex flex-col"
             style={{ background: 'var(--surface-1)', borderLeft: '1px solid rgba(89,87,87,0.3)' }}
             role="dialog"
             aria-label="Shopping cart"
@@ -50,18 +65,18 @@ export default function CartDrawer() {
               className="flex items-center justify-between px-6 py-5"
               style={{ borderBottom: '1px solid rgba(89,87,87,0.3)' }}
             >
-              <h2 className="font-display text-xl font-semibold" style={{ color: 'var(--color-white)' }}>
+              <h2 className="font-display text-xl font-semibold" style={{ color: 'var(--ink)' }}>
                 Your Cart
                 {items.length > 0 && (
                   <span className="font-sans text-sm font-normal ml-2" style={{ color: 'var(--color-grey)' }}>
-                    ({items.length} {items.length === 1 ? 'item' : 'items'})
+                    ({itemCount} {itemCount === 1 ? 'item' : 'items'})
                   </span>
                 )}
               </h2>
               <button
                 type="button"
                 onClick={() => setIsOpen(false)}
-                className="p-2 rounded-sm cursor-pointer transition-colors hover:bg-white/5"
+                className="p-2 rounded-full cursor-pointer transition-colors hover:bg-white/5"
                 aria-label="Close cart"
               >
                 <CloseIcon />
@@ -73,7 +88,7 @@ export default function CartDrawer() {
               {items.length === 0 ? (
                 <div className="flex flex-col items-center justify-center h-full text-center gap-4 py-16">
                   <EmptyBagIcon />
-                  <p className="font-display text-lg" style={{ color: 'var(--color-white)' }}>Your cart is empty</p>
+                  <p className="font-display text-lg" style={{ color: 'var(--ink)' }}>Your cart is empty</p>
                   <p className="font-sans text-sm" style={{ color: 'var(--color-grey)' }}>
                     Discover our beautiful collection
                   </p>
@@ -96,9 +111,9 @@ export default function CartDrawer() {
                     style={{ borderBottom: '1px solid rgba(89,87,87,0.2)', paddingBottom: '1rem' }}
                   >
                     {/* Image */}
-                    <div className="w-20 h-24 flex-shrink-0 overflow-hidden" style={{ background: 'var(--surface-3)' }}>
+                    <div className="w-20 h-24 rounded-xl flex-shrink-0 overflow-hidden" style={{ background: 'var(--surface-3)' }}>
                       <img
-                        src={item.imageUrl || `https://placehold.co/80x96?text=HNB`}
+                        src={productImage(item)}
                         alt={item.name}
                         className="w-full h-full object-cover"
                       />
@@ -106,28 +121,34 @@ export default function CartDrawer() {
 
                     {/* Details */}
                     <div className="flex-1 min-w-0">
-                      <p className="font-sans text-sm font-medium leading-snug truncate" style={{ color: 'var(--color-white)' }}>
+                      <p className="font-sans text-sm font-medium leading-snug truncate" style={{ color: 'var(--ink)' }}>
                         {item.name}
                       </p>
                       <p className="price-tag text-sm mt-1">₵{item.price?.toLocaleString('en-GH')}</p>
 
+                      {inventory[item.id] < item.quantity && (
+                        <p className="mt-1 text-xs" role="status">
+                          {inventory[item.id] ? 'Only ' + inventory[item.id] + ' available' : 'Currently unavailable'}
+                        </p>
+                      )}
                       {/* Qty controls */}
                       <div className="flex items-center gap-2 mt-3">
                         <button
                           onClick={() => updateQty(item.id, item.quantity - 1)}
-                          className="w-7 h-7 rounded-sm flex items-center justify-center cursor-pointer transition-colors hover:bg-white/10"
-                          style={{ border: '1px solid var(--color-grey)', color: 'var(--color-white)' }}
+                          className="w-7 h-7 rounded-full flex items-center justify-center cursor-pointer transition-colors hover:bg-white/10"
+                          style={{ border: '1px solid var(--color-grey)', color: 'var(--ink)' }}
                           aria-label="Decrease quantity"
                         >
                           −
                         </button>
-                        <span className="font-sans text-sm w-6 text-center" style={{ color: 'var(--color-white)' }}>
+                        <span className="font-sans text-sm w-6 text-center" style={{ color: 'var(--ink)' }}>
                           {item.quantity}
                         </span>
                         <button
                           onClick={() => updateQty(item.id, item.quantity + 1)}
-                          className="w-7 h-7 rounded-sm flex items-center justify-center cursor-pointer transition-colors hover:bg-white/10"
-                          style={{ border: '1px solid var(--color-grey)', color: 'var(--color-white)' }}
+                          className="w-7 h-7 rounded-full flex items-center justify-center cursor-pointer transition-colors hover:bg-white/10"
+                          style={{ border: '1px solid var(--color-grey)', color: 'var(--ink)' }}
+                          disabled={item.quantity >= (inventory[item.id] ?? item.stock ?? 0)}
                           aria-label="Increase quantity"
                         >
                           +

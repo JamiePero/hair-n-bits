@@ -1,6 +1,6 @@
 import { initializeApp } from 'firebase/app'
-import { getFirestore } from 'firebase/firestore'
-import { getAuth } from 'firebase/auth'
+import { getFirestore, connectFirestoreEmulator } from 'firebase/firestore'
+import { getAuth, connectAuthEmulator } from 'firebase/auth'
 import { getStorage } from 'firebase/storage'
 
 const firebaseConfig = {
@@ -19,3 +19,8 @@ export const auth    = getAuth(app)
 export const storage = getStorage(app)
 
 export default app
+
+if (import.meta.env.DEV && firebaseConfig.projectId === 'demo-hair-n-bits') {
+  connectAuthEmulator(auth, 'http://127.0.0.1:9198')
+  connectFirestoreEmulator(db, '127.0.0.1', 8189)
+}

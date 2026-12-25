@@ -1,12 +1,15 @@
+import AdminTeam, { VerifyEmail } from '../components/AdminTeam'
+import { productImage } from '../productImage'
 import { useEffect, useState, useRef } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Navigate } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
-  collection, getDocs, addDoc, doc, updateDoc, deleteDoc,
-  query, orderBy, serverTimestamp,
+  collection, onSnapshot, addDoc, doc, updateDoc, deleteDoc,
+  serverTimestamp,
 } from 'firebase/firestore'
 import { db } from '../firebase/config'
 import { useAuth } from '../context/AuthContext'
+import { ReviewQueue } from './ReviewsPage'
 import toast from 'react-hot-toast'
 
 const CLOUDINARY_CLOUD  = 'dovaxxktb'
@@ -27,18 +30,40 @@ async function uploadToCloudinary(file) {
 }
 
 const CATEGORIES = ['wigs', 'hair-mesh', 'beads', 'dresses', 'shoes', 'jewelry']
-const STATUS_OPTS = ['pending', 'paid', 'shipped', 'delivered']
-const TABS = ['dashboard', 'products', 'orders']
+const NEXT = { paid: 'shipped', shipped: 'delivered' }
+const TABS = ['dashboard', 'products', 'orders', 'reviews']
 
 const EMPTY_FORM = { name: '', category: 'wigs', price: '', stock: '', description: '', imageUrl: '' }
 
 export default function AdminPage() {
-  const { user, isAdmin, loading: authLoading } = useAuth()
-  const navigate = useNavigate()
+  const { user, isAdmin, isOwner, accessError, loading: authLoading } = useAuth()
+
+  /* ── Auth guard ────────────────────────────── */
+  if (authLoading) {
+    return <div className="min-h-screen flex items-center justify-center"><SpinnerIcon /></div>
+  }
+
+  if (!user) return <Navigate to="/auth" state={{from:'/admin'}} replace />
+  if (!user.emailVerified) return <main className="pt-24"><VerifyEmail user={user} purpose="Admin access" /></main>
+  if (accessError && !isAdmin) return <main className="pt-32 text-center">Admin access could not be checked. Please refresh or contact the owner.</main>
+  if (!isAdmin) return <main className="pt-32 text-center">This account does not have admin access.</main>
+
+  return <Management key={user.uid} user={user} isOwner={isOwner} />
+}
+
+function Management({user, isOwner}) {
+  const modal = useRef(null)
   const [tab, setTab]           = useState('dashboard')
-  const [products, setProducts] = useState([])
-  const [orders, setOrders]     = useState([])
-  const [loadingData, setLoadingData] = useState(false)
+  const [productData, setProducts] = useState(null)
+  const [orderData, setOrders] = useState(null)
+  const [pendingDelete, setPendingDelete] = useState(null)
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState('')
+  const [attempt, setAttempt] = useState(0)
+  const products = productData || []
+  const orders = orderData || []
+  const current = tab === 'products' ? productData : ['orders','dashboard'].includes(tab) ? orderData : []
+  const loadingData = current === null
 
   // Product form
   const [editingProduct, setEditingProduct] = useState(null)
@@ -52,34 +77,21 @@ export default function AdminPage() {
 
   /* ── Load data ─────────────────────────────── */
   useEffect(() => {
-    if (!isAdmin) return
-    setLoadingData(true)
-    Promise.all([
-      getDocs(query(collection(db, 'products'), orderBy('createdAt', 'desc'))),
-      getDocs(query(collection(db, 'orders'),   orderBy('createdAt', 'desc'))),
-    ]).then(([pSnap, oSnap]) => {
-      setProducts(pSnap.docs.map(d => ({ id: d.id, ...d.data() })))
-      setOrders(oSnap.docs.map(d => ({ id: d.id, ...d.data() })))
-    }).catch(console.error)
-    .finally(() => setLoadingData(false))
-  }, [isAdmin])
+    function watch(name, set) {
+      set(null)
+      return onSnapshot(collection(db, name), snap => {
+        set(snap.docs.map(d => ({ ...d.data(), id:d.id }))
+          .sort((a,b)=>(b.createdAt?.seconds || 0)-(a.createdAt?.seconds || 0)))
+      }, () => set(false))
+    }
+    const stopProducts = watch('products', setProducts)
+    const stopOrders = watch('orders', setOrders)
+    return () => { stopProducts(); stopOrders() }
+  }, [attempt])
 
-  /* ── Auth guard ────────────────────────────── */
-  if (authLoading) {
-    return <div className="min-h-screen flex items-center justify-center"><SpinnerIcon /></div>
-  }
-
-  if (!user) {
-    // Not signed in → send to login, remember they wanted /admin
-    navigate('/auth', { replace: true, state: { from: '/admin' } })
-    return null
-  }
-
-  if (!isAdmin) {
-    // Signed in but not admin → back to home
-    navigate('/', { replace: true })
-    return null
-  }
+  useEffect(() => {
+    if (pendingDelete) modal.current?.showModal()
+  }, [pendingDelete])
 
   /* ── Dashboard stats ───────────────────────── */
   const totalRevenue  = orders.filter(o => ['paid','shipped','delivered'].includes(o.status)).reduce((s, o) => s + (o.total || 0), 0)
@@ -98,7 +110,7 @@ export default function AdminPage() {
     setEditingProduct(p)
     setForm({ name: p.name, category: p.category, price: p.price, stock: p.stock, description: p.description || '', imageUrl: p.imageUrl || '' })
     setImgFile(null)
-    setImgPreview(p.imageUrl || '')
+    setImgPreview(productImage(p))
     setFormOpen(true)
   }
 
@@ -113,6 +125,9 @@ export default function AdminPage() {
 
   async function saveProduct(e) {
     e.preventDefault()
+    if (!form.name.trim() || Number(form.price) <= 0 || !Number.isInteger(Number(form.stock))) {
+      return toast.error('Enter a product name, positive price and whole stock quantity.')
+    }
     setSaving(true)
     try {
       let imageUrl = form.imageUrl
@@ -143,11 +158,9 @@ export default function AdminPage() {
       }
       if (editingProduct) {
         await updateDoc(doc(db, 'products', editingProduct.id), data)
-        setProducts(ps => ps.map(p => p.id === editingProduct.id ? { ...p, ...data } : p))
         toast.success('Product updated')
       } else {
-        const ref2 = await addDoc(collection(db, 'products'), { ...data, createdAt: serverTimestamp() })
-        setProducts(ps => [{ id: ref2.id, ...data, createdAt: new Date() }, ...ps])
+        await addDoc(collection(db, 'products'), { ...data, createdAt: serverTimestamp() })
         toast.success('Product added')
       }
       setFormOpen(false)
@@ -158,21 +171,24 @@ export default function AdminPage() {
     }
   }
 
-  async function deleteProduct(id, name) {
-    if (!confirm(`Delete "${name}"?`)) return
+  async function deleteProduct() {
+    if (!pendingDelete || deleting) return
+    setDeleting(true)
+    setDeleteError('')
     try {
-      await deleteDoc(doc(db, 'products', id))
-      setProducts(ps => ps.filter(p => p.id !== id))
+      await deleteDoc(doc(db, 'products', pendingDelete.id))
+      setPendingDelete(null)
       toast.success('Product deleted')
     } catch (err) {
-      toast.error('Delete failed')
-    }
+      setDeleteError(err.code === 'permission-denied'
+        ? 'Firebase denied deletion. Check your admin access and product permissions.'
+        : 'Could not delete this product. Check your connection and try again.')
+    } finally { setDeleting(false) }
   }
 
   async function updateOrderStatus(id, status) {
     try {
       await updateDoc(doc(db, 'orders', id), { status })
-      setOrders(os => os.map(o => o.id === id ? { ...o, status } : o))
       toast.success('Order status updated')
     } catch (err) {
       toast.error('Update failed')
@@ -184,28 +200,28 @@ export default function AdminPage() {
     <main className="pt-20 min-h-screen" style={{ background: 'var(--surface-1)' }}>
       {/* Header */}
       <div
-        className="px-6 py-5 flex items-center justify-between"
-        style={{ background: 'var(--color-black)', borderBottom: '1px solid rgba(89,87,87,0.3)' }}
+        className="px-6 py-5 flex flex-wrap gap-2 break-all items-center justify-between"
+        style={{ background: 'var(--page)', borderBottom: '1px solid rgba(89,87,87,0.3)' }}
       >
         <div>
-          <h1 className="font-display text-2xl font-bold" style={{ color: 'var(--color-white)' }}>Admin Panel</h1>
+          <h1 className="font-display text-2xl font-bold" style={{ color: 'var(--ink)' }}>Admin Panel</h1>
           <p className="font-sans text-xs mt-0.5" style={{ color: 'var(--color-grey)' }}>Hair 'N' Bits Management</p>
         </div>
-        <span className="font-sans text-xs px-3 py-1 rounded-sm" style={{ background: 'rgba(73,1,1,0.5)', color: 'var(--color-gold-light)', border: '1px solid var(--color-red-dark)' }}>
+        <span className="font-sans text-xs px-3 py-1 rounded-sm" style={{ background: 'var(--wash)', color: 'var(--accent)', border: '1px solid var(--color-red-dark)' }}>
           {user.email}
         </span>
       </div>
 
       {/* Tabs */}
-      <div className="px-6 flex gap-1" style={{ borderBottom: '1px solid rgba(89,87,87,0.3)', background: 'var(--color-black)' }}>
-        {TABS.map(t => (
+      <div className="px-3 sm:px-6 flex flex-wrap gap-1" style={{ borderBottom: '1px solid rgba(89,87,87,0.3)', background: 'var(--page)' }}>
+        {(isOwner ? [...TABS, 'team'] : TABS).map(t => (
           <button
             key={t}
             onClick={() => setTab(t)}
-            className={`font-sans text-sm tracking-wider uppercase px-5 py-4 cursor-pointer transition-all duration-150 border-b-2 ${
+            className={`font-sans text-xs sm:text-sm tracking-wider uppercase px-3 sm:px-5 py-4 cursor-pointer transition-all duration-150 border-b-2 ${
               tab === t
-                ? 'border-[var(--color-red-primary)] text-white'
-                : 'border-transparent text-[var(--color-grey)] hover:text-white'
+                ? 'border-[var(--color-red-primary)] text-[var(--ink)]'
+                : 'border-transparent text-[var(--color-grey)] hover:text-[var(--ink)]'
             }`}
           >
             {t}
@@ -214,16 +230,20 @@ export default function AdminPage() {
       </div>
 
       <div className="max-w-7xl mx-auto px-6 py-8">
-        {loadingData ? (
+        {current === false ? (
+          <div role="alert">Could not load {tab === 'products' ? 'products' : 'orders'}. Check your permissions or connection. <button className="underline" onClick={()=>setAttempt(a=>a+1)}>Retry</button></div>
+        ) : loadingData ? (
           <div className="flex items-center justify-center py-24"><SpinnerIcon /></div>
         ) : (
           <>
             {/* ── Dashboard ── */}
+            {isOwner && tab === 'team' && <AdminTeam owner={user} />}
+            {tab === 'reviews' && <ReviewQueue />}
             {tab === 'dashboard' && (
               <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="grid sm:grid-cols-3 gap-6">
                 {[
                   { label: 'Total Orders', value: orders.length, color: 'var(--color-red-primary)' },
-                  { label: 'Total Revenue', value: `₵${totalRevenue.toLocaleString('en-GH')}`, color: 'var(--color-gold-deep)' },
+                  { label: 'Total Revenue', value: `₵${totalRevenue.toLocaleString('en-GH')}`, color: 'var(--bronze)' },
                   { label: 'Pending Orders', value: pendingOrders, color: 'var(--color-red-bright)' },
                 ].map(stat => (
                   <div key={stat.label} className="surface-card p-6">
@@ -237,8 +257,8 @@ export default function AdminPage() {
             {/* ── Products ── */}
             {tab === 'products' && (
               <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-                <div className="flex items-center justify-between mb-6">
-                  <h2 className="font-display text-2xl font-semibold" style={{ color: 'var(--color-white)' }}>
+                <div className="flex flex-wrap gap-3 items-center justify-between mb-6">
+                  <h2 className="font-display text-2xl font-semibold" style={{ color: 'var(--ink)' }}>
                     Products ({products.length})
                   </h2>
                   <button onClick={openNewProduct} className="btn-primary">+ Add Product</button>
@@ -247,11 +267,11 @@ export default function AdminPage() {
                 {/* Table */}
                 <div className="surface-card overflow-hidden">
                   <div className="overflow-x-auto">
-                    <table className="w-full font-sans text-sm">
+                    <table className="catalog-table w-full font-sans text-sm">
                       <thead>
                         <tr style={{ borderBottom: '1px solid rgba(89,87,87,0.3)', background: 'var(--surface-3)' }}>
                           {['Image', 'Name', 'Category', 'Price', 'Stock', 'Actions'].map(h => (
-                            <th key={h} className="text-left px-4 py-3 text-xs font-semibold tracking-widest uppercase" style={{ color: 'var(--color-gold-deep)' }}>{h}</th>
+                            <th key={h} className="text-left px-4 py-3 text-xs font-semibold tracking-widest uppercase" style={{ color: 'var(--bronze)' }}>{h}</th>
                           ))}
                         </tr>
                       </thead>
@@ -260,17 +280,17 @@ export default function AdminPage() {
                           <tr key={p.id} style={{ borderBottom: '1px solid rgba(89,87,87,0.15)' }} className="hover:bg-white/[0.02] transition-colors">
                             <td className="px-4 py-3">
                               <div className="w-10 h-12 overflow-hidden" style={{ background: 'var(--surface-3)' }}>
-                                <img src={p.imageUrl || 'https://placehold.co/40x48?text=HNB'} alt={p.name} className="w-full h-full object-cover" />
+                                <img src={productImage(p)} alt={p.name} className="w-full h-full object-cover" />
                               </div>
                             </td>
-                            <td className="px-4 py-3" style={{ color: 'var(--color-white)' }}>{p.name}</td>
+                            <td className="px-4 py-3" style={{ color: 'var(--ink)' }}>{p.name}</td>
                             <td className="px-4 py-3"><span className="badge-category">{p.category}</span></td>
                             <td className="px-4 py-3 price-tag">₵{p.price?.toLocaleString('en-GH')}</td>
-                            <td className="px-4 py-3" style={{ color: p.stock > 0 ? '#4ade80' : 'var(--color-red-bright)' }}>{p.stock}</td>
+                            <td className="px-4 py-3" style={{ color: p.stock > 0 ? 'var(--success)' : 'var(--color-red-bright)' }}>{p.stock}</td>
                             <td className="px-4 py-3">
                               <div className="flex gap-2">
                                 <button onClick={() => openEditProduct(p)} className="btn-outline text-xs px-3 py-1.5">Edit</button>
-                                <button onClick={() => deleteProduct(p.id, p.name)} className="font-sans text-xs px-3 py-1.5 rounded-sm cursor-pointer transition-colors hover:bg-red-900/50" style={{ border: '1px solid var(--color-red-dark)', color: 'var(--color-red-bright)' }}>Delete</button>
+                                <button type="button" onClick={() => {setDeleteError(''); setPendingDelete(p)}} className="font-sans text-xs px-3 py-1.5 rounded-sm cursor-pointer transition-colors hover:bg-red-900/50" style={{ border: '1px solid var(--color-red-dark)', color: 'var(--color-red-bright)' }}>Delete</button>
                               </div>
                             </td>
                           </tr>
@@ -288,7 +308,7 @@ export default function AdminPage() {
             {/* ── Orders ── */}
             {tab === 'orders' && (
               <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-                <h2 className="font-display text-2xl font-semibold mb-6" style={{ color: 'var(--color-white)' }}>
+                <h2 className="font-display text-2xl font-semibold mb-6" style={{ color: 'var(--ink)' }}>
                   Orders ({orders.length})
                 </h2>
                 <div className="space-y-4">
@@ -299,24 +319,18 @@ export default function AdminPage() {
                     <div key={order.id} className="surface-card p-5">
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
                         <div>
-                          <p className="font-sans font-medium" style={{ color: 'var(--color-white)' }}>{order.customerName}</p>
+                          <p className="font-sans font-medium" style={{ color: 'var(--ink)' }}>{order.customerName}</p>
                           <p className="font-sans text-xs mt-0.5" style={{ color: 'var(--color-grey)' }}>{order.email} · {order.phone}</p>
-                          <p className="font-mono text-xs mt-1" style={{ color: 'var(--color-gold-deep)' }}>#{order.id.slice(0, 12)}</p>
+                          <p className="font-mono break-all text-xs mt-1" style={{ color: 'var(--bronze)' }}>#{order.id}</p>
                         </div>
-                        <div className="flex items-center gap-4">
+                        <div className="flex flex-wrap items-center gap-4">
                           <span className="price-tag text-lg">₵{order.total?.toLocaleString('en-GH')}</span>
-                          <select
-                            value={order.status}
-                            onChange={e => updateOrderStatus(order.id, e.target.value)}
-                            className="font-sans text-xs px-3 py-2 rounded-sm cursor-pointer outline-none"
-                            style={{
-                              background: 'var(--surface-3)',
-                              border: '1px solid var(--surface-4)',
-                              color: statusColor(order.status),
-                            }}
-                          >
-                            {STATUS_OPTS.map(s => <option key={s} value={s}>{s.charAt(0).toUpperCase() + s.slice(1)}</option>)}
-                          </select>
+                          <span className="capitalize" style={{color:statusColor(order.status)}}>{order.status}</span>
+                          {NEXT[order.status] && order.paystackRef && (
+                            <button className="btn-outline" onClick={()=>updateOrderStatus(order.id,NEXT[order.status])}>
+                              Mark {NEXT[order.status]}
+                            </button>
+                          )}
                         </div>
                       </div>
                       <p className="font-sans text-xs mb-2" style={{ color: 'var(--color-grey)' }}>
@@ -324,7 +338,7 @@ export default function AdminPage() {
                       </p>
                       <ul className="space-y-1">
                         {(order.items || []).map((item, i) => (
-                          <li key={i} className="font-sans text-xs flex justify-between" style={{ color: 'rgba(255,255,255,0.6)' }}>
+                          <li key={i} className="font-sans text-xs flex justify-between" style={{ color: 'var(--secondary)' }}>
                             <span>{item.name} × {item.quantity}</span>
                             <span>₵{(item.price * item.quantity).toLocaleString('en-GH')}</span>
                           </li>
@@ -346,7 +360,7 @@ export default function AdminPage() {
             <motion.div
               key="modal-backdrop"
               initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-              className="fixed inset-0 z-[40] bg-black/80"
+              className="fixed inset-0 z-[60] bg-black/80"
               onClick={() => setFormOpen(false)}
             />
             <motion.div
@@ -354,7 +368,7 @@ export default function AdminPage() {
               initial={{ opacity: 0, scale: 0.95, y: 20 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="fixed inset-0 z-[41] flex items-center justify-center p-6"
+              className="fixed inset-0 z-[61] flex items-center justify-center p-6"
             >
               <form
                 onSubmit={saveProduct}
@@ -362,7 +376,7 @@ export default function AdminPage() {
                 onClick={e => e.stopPropagation()}
               >
                 <div className="flex items-center justify-between">
-                  <h3 className="font-display text-2xl font-semibold" style={{ color: 'var(--color-white)' }}>
+                  <h3 className="font-display text-2xl font-semibold" style={{ color: 'var(--ink)' }}>
                     {editingProduct ? 'Edit Product' : 'New Product'}
                   </h3>
                   <button type="button" onClick={() => setFormOpen(false)} className="p-2 cursor-pointer hover:bg-white/5 rounded-sm">
@@ -372,7 +386,7 @@ export default function AdminPage() {
 
                 {[
                   { name: 'name',        label: 'Product Name', type: 'text',   required: true, placeholder: 'Brazilian Straight Wig 18"' },
-                  { name: 'price',       label: 'Price (GHS)',  type: 'number', required: true, placeholder: '450', min: 0, step: '0.01' },
+                  { name: 'price',       label: 'Price (GHS)',  type: 'number', required: true, placeholder: '450', min: 0.01, step: '0.01' },
                   { name: 'stock',       label: 'Stock Qty',    type: 'number', required: true, placeholder: '10', min: 0 },
                 ].map(f => (
                   <div key={f.name}>
@@ -490,7 +504,7 @@ export default function AdminPage() {
                         <CameraIcon />
                       </div>
                       <div className="text-center">
-                        <p className="font-sans text-sm font-semibold" style={{ color: 'var(--color-white)' }}>
+                        <p className="font-sans text-sm font-semibold" style={{ color: 'var(--ink)' }}>
                           Upload Photo
                         </p>
                         <p className="font-sans text-xs mt-0.5" style={{ color: 'var(--color-grey)' }}>
@@ -523,16 +537,27 @@ export default function AdminPage() {
           </>
         )}
       </AnimatePresence>
+      {pendingDelete && <dialog ref={modal} aria-labelledby="delete-title"
+        className="m-auto p-6 rounded-3xl w-[min(90vw,420px)] bg-[var(--surface-2)] text-[var(--ink)] backdrop:bg-black/70"
+        onCancel={e=>{e.preventDefault(); if (!deleting) setPendingDelete(null)}}>
+        <h2 id="delete-title" className="font-display text-2xl break-words">Delete {pendingDelete.name}?</h2>
+        <p className="my-4">This permanently removes the product from the shop. Past orders will stay intact.</p>
+        {deleteError && <p role="alert" className="mb-4">{deleteError}</p>}
+        <div className="flex flex-wrap gap-3">
+          <button className="btn-outline" disabled={deleting} onClick={()=>setPendingDelete(null)}>Cancel</button>
+          <button className="btn-primary" disabled={deleting} onClick={deleteProduct}>{deleting ? 'Deleting…' : 'Delete product'}</button>
+        </div>
+      </dialog>}
     </main>
   )
 }
 
 function statusColor(status) {
   switch (status) {
-    case 'pending':   return 'var(--color-gold-deep)'
-    case 'paid':      return '#4ade80'
-    case 'shipped':   return '#60a5fa'
-    case 'delivered': return '#a78bfa'
+    case 'pending':   return 'var(--bronze)'
+    case 'paid':      return 'var(--success)'
+    case 'shipped':   return 'var(--shipped)'
+    case 'delivered': return 'var(--delivered)'
     default:          return 'var(--color-grey)'
   }
 }
@@ -553,7 +578,7 @@ const CloseIcon = ({ size = 18 }) => (
   </svg>
 )
 const CameraIcon = () => (
-  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" style={{ color: 'var(--color-gold-deep)' }}>
+  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" style={{ color: 'var(--bronze)' }}>
     <path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z"/>
     <circle cx="12" cy="13" r="4"/>
   </svg>

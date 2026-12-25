@@ -1,13 +1,11 @@
 import { useState, useEffect, useRef } from 'react'
-import { Link, NavLink, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
+import ThemePicker from './ThemePicker'
 import { useCart } from '../context/CartContext'
 import { useAuth } from '../context/AuthContext'
 
-const NAV_LINKS = [
-  { to: '/',      label: 'Home'  },
-  { to: '/shop',  label: 'Shop'  },
-]
+import { navigation } from '../navigation'
 
 /** Returns up to 2 uppercase initials from a display name or email */
 function getInitials(user) {
@@ -30,6 +28,39 @@ export default function Navbar() {
   const [mobileOpen, setMobileOpen]   = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
   const profileRef = useRef(null)
+  const location = useLocation()
+  const navRef = useRef(null)
+  const links = isAdmin ? [...navigation, ['/admin', 'Admin']] : navigation
+  const activePath = location.pathname + location.hash
+  const navItems = links.map(([to, label]) => (
+    <Link key={to} to={to} aria-current={activePath === to ? 'page' : undefined}
+      onClick={() => setMobileOpen(false)}>
+      {label}
+    </Link>
+  ))
+
+  useEffect(() => {
+    setMobileOpen(false)
+    setProfileOpen(false)
+    setIsOpen(false)
+  }, [location.key, setIsOpen])
+
+  useEffect(() => {
+    if (!mobileOpen && !profileOpen) return
+    function dismiss(e) {
+      if (e.key === 'Escape' || (e.type === 'pointerdown' && !navRef.current?.contains(e.target))) {
+        setMobileOpen(false)
+        setProfileOpen(false)
+      }
+    }
+    document.addEventListener('keydown', dismiss)
+    document.addEventListener('pointerdown', dismiss)
+    return () => {
+      document.removeEventListener('keydown', dismiss)
+      document.removeEventListener('pointerdown', dismiss)
+    }
+  }, [mobileOpen, profileOpen])
+
   const navigate = useNavigate()
 
   useEffect(() => {
@@ -51,14 +82,10 @@ export default function Navbar() {
 
   return (
     <>
-      <nav
-        className="fixed top-0 left-0 right-0 z-[60] transition-all duration-300"
+      <nav ref={navRef} aria-label="Main"
+        className="salon-nav fixed top-0 left-0 right-0 z-[50] transition-all duration-300"
         style={{
-          background: scrolled
-            ? 'rgba(0,0,0,0.92)'
-            : 'linear-gradient(to bottom, rgba(0,0,0,0.8), transparent)',
-          backdropFilter: scrolled ? 'blur(12px)' : 'none',
-          borderBottom: scrolled ? '1px solid rgba(89,87,87,0.3)' : 'none',
+          boxShadow: scrolled ? '0 4px 18px var(--shadow)' : 'none',
         }}
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 flex items-center justify-between h-16">
@@ -72,45 +99,15 @@ export default function Navbar() {
           </Link>
 
           {/* Desktop nav */}
-          <div className="hidden md:flex items-center gap-8">
-            {NAV_LINKS.map(({ to, label }) => (
-              <NavLink
-                key={to}
-                to={to}
-                end={to === '/'}
-                className={({ isActive }) =>
-                  `font-sans text-sm tracking-wider uppercase transition-colors duration-200 ${
-                    isActive
-                      ? 'text-[var(--color-gold-light)]'
-                      : 'text-[var(--color-white)] hover:text-[var(--color-red-bright)]'
-                  }`
-                }
-              >
-                {label}
-              </NavLink>
-            ))}
-            {isAdmin && (
-              <NavLink
-                to="/admin"
-                className={({ isActive }) =>
-                  `font-sans text-sm tracking-wider uppercase transition-colors duration-200 ${
-                    isActive
-                      ? 'text-[var(--color-gold-light)]'
-                      : 'text-[var(--color-grey)] hover:text-[var(--color-gold-deep)]'
-                  }`
-                }
-              >
-                Admin
-              </NavLink>
-            )}
-          </div>
+          <div className="salon-links hidden lg:flex items-center">{navItems}</div>
 
           {/* Right actions */}
           <div className="flex items-center gap-3 shrink-0">
+            <ThemePicker />
             {/* Cart button */}
             <button
-              onClick={() => setIsOpen(true)}
-              className="relative p-2 rounded-sm transition-colors cursor-pointer hover:bg-white/5"
+              onClick={() => { setMobileOpen(false); setIsOpen(true) }}
+              className="relative p-2 rounded-full transition-colors cursor-pointer hover:bg-white/5"
               aria-label={`Cart — ${itemCount} items`}
             >
               <CartIcon />
@@ -128,7 +125,7 @@ export default function Navbar() {
             </button>
 
             {/* User avatar / Sign In — desktop */}
-            <div className="hidden md:block relative" ref={profileRef}>
+            <div className="hidden lg:block relative" ref={profileRef}>
               {user ? (
                 <>
                   {/* Avatar button */}
@@ -144,8 +141,8 @@ export default function Navbar() {
                       style={{
                         background: 'linear-gradient(135deg, var(--color-red-mid), var(--color-red-dark))',
                         color: 'var(--color-gold-light)',
-                        ringColor: 'var(--color-gold-deep)',
-                        outline: profileOpen ? '2px solid var(--color-gold-deep)' : 'none',
+                        ringColor: 'var(--bronze)',
+                        outline: profileOpen ? '2px solid var(--bronze)' : 'none',
                         outlineOffset: '2px',
                       }}
                     >
@@ -186,11 +183,11 @@ export default function Navbar() {
                         animate={{ opacity: 1, y: 0,  scale: 1     }}
                         exit={{    opacity: 0, y: -6, scale: 0.97  }}
                         transition={{ duration: 0.15, ease: 'easeOut' }}
-                        className="absolute right-0 top-full mt-3 w-56 py-1 z-[61]"
+                        className="absolute right-0 top-full mt-3 rounded-2xl overflow-hidden w-56 py-1 z-[61]"
                         style={{
                           background: 'var(--surface-2)',
                           border: '1px solid rgba(89,87,87,0.4)',
-                          boxShadow: '0 8px 32px rgba(0,0,0,0.6)',
+                          boxShadow: '0 8px 32px var(--shadow)',
                         }}
                         role="menu"
                       >
@@ -204,7 +201,7 @@ export default function Navbar() {
                           </p>
                           <p
                             className="font-sans text-sm font-medium mt-0.5 truncate"
-                            style={{ color: 'var(--color-white)' }}
+                            style={{ color: 'var(--ink)' }}
                           >
                             {user.displayName || user.email}
                           </p>
@@ -220,9 +217,9 @@ export default function Navbar() {
                           <button
                             type="button"
                             role="menuitem"
-                            onClick={() => { setProfileOpen(false); navigate('/auth') }}
+                            onClick={() => { setProfileOpen(false); navigate('/admin') }}
                             className="w-full text-left px-4 py-2.5 font-sans text-sm cursor-pointer transition-colors hover:bg-white/5 flex items-center gap-2"
-                            style={{ color: 'var(--color-gold-deep)' }}
+                            style={{ color: 'var(--bronze)' }}
                           >
                             <ShieldIcon /> Admin Panel
                           </button>
@@ -244,17 +241,20 @@ export default function Navbar() {
                 <button
                   type="button"
                   onClick={() => navigate('/auth')}
-                  className="btn-outline text-xs py-2 px-4"
+                  className="salon-login"
                 >
-                  Sign In
+                  <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+                    <circle cx="12" cy="7" r="4" /><path d="M4 21v-2a8 7 0 0 1 16 0v2" />
+                  </svg>Sign In
                 </button>
               )}
             </div>
 
             {/* Mobile menu toggle */}
             <button
-              className="md:hidden p-2 cursor-pointer"
+              className="lg:hidden p-2 cursor-pointer"
               onClick={() => setMobileOpen(v => !v)}
+              aria-expanded={mobileOpen}
               aria-label={mobileOpen ? 'Close menu' : 'Open menu'}
             >
               {mobileOpen ? (
@@ -263,7 +263,7 @@ export default function Navbar() {
                   width="22" height="22" viewBox="0 0 24 24"
                   fill="none" stroke="currentColor" strokeWidth="2"
                   strokeLinecap="round" strokeLinejoin="round"
-                  style={{ display: 'block', color: 'white' }}
+                  style={{ display: 'block', color: 'currentColor' }}
                 >
                   <line x1="18" y1="6" x2="6" y2="18" />
                   <line x1="6" y1="6" x2="18" y2="18" />
@@ -274,7 +274,7 @@ export default function Navbar() {
                   width="22" height="22" viewBox="0 0 24 24"
                   fill="none" stroke="currentColor" strokeWidth="2"
                   strokeLinecap="round" strokeLinejoin="round"
-                  style={{ display: 'block', color: 'white' }}
+                  style={{ display: 'block', color: 'currentColor' }}
                 >
                   <line x1="3" y1="6" x2="21" y2="6" />
                   <line x1="3" y1="12" x2="21" y2="12" />
@@ -293,30 +293,11 @@ export default function Navbar() {
               animate={{ height: 'auto', opacity: 1 }}
               exit={{ height: 0, opacity: 0 }}
               transition={{ duration: 0.2 }}
-              className="md:hidden overflow-hidden"
-              style={{ background: 'rgba(0,0,0,0.95)', borderTop: '1px solid rgba(89,87,87,0.3)' }}
+              className="lg:hidden rounded-b-3xl overflow-y-auto max-h-[calc(100dvh-76px)]"
+              style={{ background: 'var(--page)', borderTop: '1px solid rgba(89,87,87,0.3)' }}
             >
               <div className="flex flex-col px-6 py-4 gap-4">
-                {NAV_LINKS.map(({ to, label }) => (
-                  <NavLink
-                    key={to}
-                    to={to}
-                    end={to === '/'}
-                    onClick={() => setMobileOpen(false)}
-                    className={({ isActive }) =>
-                      `font-sans text-sm tracking-wider uppercase py-1 ${
-                        isActive ? 'text-[var(--color-gold-light)]' : 'text-white'
-                      }`
-                    }
-                  >
-                    {label}
-                  </NavLink>
-                ))}
-                {isAdmin && (
-                  <NavLink to="/admin" onClick={() => setMobileOpen(false)} className="font-sans text-sm tracking-wider uppercase py-1 text-[var(--color-gold-deep)]">
-                    Admin
-                  </NavLink>
-                )}
+                <div className="mobile-links">{navItems}</div>
                 {user ? (
                   <div className="mt-2 pt-4" style={{ borderTop: '1px solid rgba(89,87,87,0.3)' }}>
                     {/* Mini profile row */}
@@ -335,7 +316,7 @@ export default function Navbar() {
                       </span>
                       <div className="min-w-0">
                         {user.displayName && (
-                          <p className="font-sans text-sm font-medium truncate" style={{ color: 'var(--color-white)' }}>{user.displayName}</p>
+                          <p className="font-sans text-sm font-medium truncate" style={{ color: 'var(--ink)' }}>{user.displayName}</p>
                         )}
                         <p className="font-sans text-xs truncate" style={{ color: 'var(--color-grey)' }}>{user.email}</p>
                       </div>
